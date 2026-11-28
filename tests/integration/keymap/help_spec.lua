@@ -238,10 +238,52 @@ local function open_conflict()
   end
 end
 
+--- A file merge (`:CodeDiff merge <base> <left> <right> <output>`).
+local function open_file_merge()
+  reset_config()
+  local base = temp_file(".txt", { "l1", "l2", "l3" })
+  local left = temp_file(".txt", { "LEFT", "l2", "l3" })
+  local right = temp_file(".txt", { "RIGHT", "l2", "l3" })
+  local output = temp_file(".txt", {})
+  vim.cmd(table.concat({ "CodeDiff merge", base, left, right, output }, " "))
+  local tabpage
+  assert.is_true(vim.wait(15000, function()
+    for _, tp in ipairs(vim.api.nvim_list_tabpages()) do
+      local session = lifecycle.get_session(tp)
+      if session and session.merge_files and session.result_bufnr then
+        tabpage = tp
+        return true
+      end
+    end
+    return false
+  end, 50), "file merge view should become ready")
+  return tabpage, function()
+    for _, file in ipairs({ base, left, right, output }) do
+      vim.fn.delete(file)
+    end
+  end
+end
+
 describe("keymap help popup", function()
   after_each(function()
     lifecycle.cleanup_all()
     h.close_extra_tabs()
+  end)
+
+  it("describes a file merge's sides as its panes are titled, without staging keys", function()
+    local tabpage, cleanup = open_file_merge()
+    local session = lifecycle.get_session(tabpage)
+    local text = table.concat(help_lines(tabpage), "\n")
+
+    assert.equals(" Theirs (Incoming)", vim.wo[session.original_win].winbar)
+    assert.equals(" Ours (Current)", vim.wo[session.modified_win].winbar)
+    assert.is_truthy(text:find("Accept incoming (theirs)", 1, true))
+    assert.is_truthy(text:find("Accept current (ours)", 1, true))
+    -- No Git index behind a file merge: staging keys are neither bound nor shown.
+    assert.is_nil(text:find("Stage hunk", 1, true))
+    assert.is_nil(text:find("Unstage hunk", 1, true))
+    assert.is_nil(text:find("Discard hunk", 1, true))
+    cleanup()
   end)
 
   it("advertises only keys that are actually bound", function()

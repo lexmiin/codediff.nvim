@@ -175,18 +175,20 @@ function M.setup_all_keymaps(tabpage, original_bufnr, modified_bufnr, is_explore
   if modified_bufnr and vim.api.nvim_buf_is_valid(modified_bufnr) then
     table.insert(diff_bufs, modified_bufnr)
   end
+  -- A file merge (jj) has no Git index to stage into.
+  local can_stage = not (session and session.merge_files)
   for _, bufnr in ipairs(diff_bufs) do
-    if keymaps.stage_hunk then
+    if keymaps.stage_hunk and can_stage then
       lifecycle.set_buf_keymap(tabpage, bufnr, "n", keymaps.stage_hunk, function()
         hunk.stage_hunk(ctx)
       end, vim.tbl_extend("force", hunk_opts, { desc = "Stage hunk under cursor" }))
     end
-    if keymaps.unstage_hunk then
+    if keymaps.unstage_hunk and can_stage then
       lifecycle.set_buf_keymap(tabpage, bufnr, "n", keymaps.unstage_hunk, function()
         hunk.unstage_hunk(ctx)
       end, vim.tbl_extend("force", hunk_opts, { desc = "Unstage hunk under cursor" }))
     end
-    if keymaps.discard_hunk then
+    if keymaps.discard_hunk and can_stage then
       lifecycle.set_buf_keymap(tabpage, bufnr, "n", keymaps.discard_hunk, function()
         hunk.discard_hunk(ctx)
       end, vim.tbl_extend("force", hunk_opts, { desc = "Discard hunk under cursor" }))

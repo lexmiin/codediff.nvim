@@ -22,6 +22,19 @@ local function get_layout(session_config, tabpage)
   return config.options.diff.layout
 end
 
+---A merge whose inputs and output are plain files, as external merge tool
+---callers such as `jj resolve` hand them over, or as rebuilt from the markers
+---in a jj working-copy file. The first side (jj's `$left`) is ours and the
+---second theirs; `ours` says which pane holds ours.
+---@class MergeFiles
+---@field base Path Common ancestor of both sides
+---@field result Path Output file the Result pane edits
+---@field path string? Repository path of the conflicted file, for titles and filetype
+---@field marker_length integer? Conflict marker length for unresolved blocks
+---@field working_copy boolean? The result is a jj working-copy file, not a merge tool's output
+---@field ours "original"|"modified"? The pane showing the first side, set when the view opens
+---@field exit_code integer? Set once closing has decided the exit status
+
 ---@class SessionConfig
 ---@field panel { name: "explorer"|"history", data: table }? Side panel; nil for a bare diff
 ---@field git_root string?
@@ -31,6 +44,7 @@ end
 ---@field modified_revision string?
 ---@field source_revisions { original: string?, modified: string? }? Requested refs before resolution; retained for refresh
 ---@field conflict boolean? For merge conflict mode: render both sides against base
+---@field merge_files MergeFiles? File merge: base and result come from these paths, not Git stages
 ---@field layout "side-by-side"|"inline"? Optional per-invocation layout override
 ---@field exit_on_close boolean? Exit Neovim when this session closes
 ---@field line_range table? For history line-range mode: { start_line, end_line }

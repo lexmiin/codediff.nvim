@@ -609,6 +609,34 @@ git config --global mergetool.codediff.cmd 'nvim "$MERGED" -c "CodeDiff --exit-o
 git mergetool
 ```
 
+#### Jujutsu Merge Tool
+
+`:CodeDiff merge <base> <left> <right> <output>` merges plain files, which is how [Jujutsu](https://jj-vcs.github.io/jj/) hands conflicts to a merge tool. Add CodeDiff to `~/.config/jj/config.toml`:
+
+```toml
+[merge-tools.codediff]
+program = "nvim"
+merge-args = ["-c", "CodeDiff --exit-on-close merge --argv --marker-length $marker_length", "--", "$base", "$left", "$right", "$output", "$path"]
+merge-conflict-exit-codes = [1]
+```
+
+Then run `jj resolve --tool codediff`, or set `ui.merge-editor = "codediff"` and run `jj resolve`. `--argv` reads the paths from Neovim's argument list, so paths containing spaces work.
+
+The panes follow Git's naming: jj's first side (`$left`) is Ours, and its second (`$right`) is Theirs, placed by `conflict_ours_position`. In a merge, ours is the first parent; in a rebase, the destination, as with `git rebase`.
+
+Closing the view tells jj the outcome through the exit status:
+
+| Result pane | Choice | jj |
+|---|---|---|
+| Resolved and saved | — | Records the result |
+| Resolved, unsaved | Save / Discard | Records it / keeps the conflict |
+| Conflicts remain | Keep as conflicts | Records the resolved parts; the rest stays conflicted |
+| Conflicts remain | Cancel merge | Keeps the conflict |
+
+Keep as conflicts writes conflict markers for the unresolved blocks and needs `merge-conflict-exit-codes = [1]`; without it, jj keeps the whole conflict. Leaving Neovim another way, such as `:wqa`, cancels the merge unless every conflict is resolved and saved.
+
+You can also resolve a conflict in the working copy without `jj resolve`: `:CodeDiff merge <file>` in a jj workspace reads the two sides and their base from the conflict markers jj wrote into the file, whether or not the repository is colocated with Git. Saving writes any conflicts you have not resolved back as markers, so jj keeps them conflicted and records the rest. This also applies to conflicts opened from the explorer in a colocated repository.
+
 #### Diff Tool
 
 Configure CodeDiff as a Git diff tool:

@@ -22,7 +22,11 @@ function M.describe(session)
     }
   end
   if session.merge and session.result_bufnr then
-    sources.base = { path = session.original, revision = ":1", resolved = ":1" }
+    if session.merge_files then
+      sources.base = { path = session.merge_files.base, file = true }
+    else
+      sources.base = { path = session.original, revision = ":1", resolved = ":1" }
+    end
   end
   return sources
 end
@@ -57,6 +61,24 @@ function M.same(first, second)
   return true
 end
 
+--- A file's lines as on disk, without CR line endings or a UTF-8 BOM.
+--- An empty or missing file has no lines.
+---@param path string
+---@return string[]
+function M.read_file(path)
+  if vim.fn.filereadable(path) == 0 then
+    return {}
+  end
+  local value = vim.fn.readfile(path)
+  for i, text in ipairs(value) do
+    value[i] = text:gsub("\r$", "")
+  end
+  if value[1] then
+    value[1] = value[1]:gsub("^\239\187\191", "")
+  end
+  return value
+end
+
 local function read_working(input, event)
   local path = input.path.absolute
   local buf = vim.fn.bufadd(path)
@@ -67,17 +89,7 @@ local function read_working(input, event)
     end
     return M.lines(buf), buf
   end
-  if vim.fn.filereadable(path) == 0 then
-    return { "" }
-  end
-  local value = vim.fn.readfile(path)
-  for i, text in ipairs(value) do
-    value[i] = text:gsub("\r$", "")
-  end
-  if value[1] then
-    value[1] = value[1]:gsub("^\239\187\191", "")
-  end
-  return normalized(value)
+  return normalized(M.read_file(path))
 end
 
 -- Settle every candidate before publishing a new comparison.
@@ -100,6 +112,10 @@ function M.read(session, event, previous, done)
       local old = previous and previous.sources[side]
       if not input.path or input.path.absolute == "" then
         data[side] = side == "base" and {} or { "" }
+        finish()
+      elseif input.file then
+        -- A file merge's base is a plain file, read the way the view first read it.
+        data[side] = M.read_file(input.path.absolute)
         finish()
       elseif policy.is_working(input.revision) then
         local value, buf = read_working(input, event)

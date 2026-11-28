@@ -17,6 +17,7 @@ local keymap = require("codediff.keymap")
 --     original_bufnr, modified_bufnr, original_win, modified_win,
 --     panel = { name = "explorer"|"history", view = table? }?, -- nil for a bare diff
 --     merge = boolean?, -- 3-way merge view; result_bufnr only says if the pane exists
+--     merge_files = MergeFiles?, -- File merge: inputs and output are paths, not Git stages
 --     git_root = string?,
 --     original = Path,
 --     modified = Path,
@@ -105,6 +106,7 @@ function M.create_session(tabpage, session_config, panes)
     -- Lifecycle state
     layout = "side-by-side",
     exit_on_close = session_config.exit_on_close == true,
+    merge_files = session_config.merge_files,
     suspended = false,
     single_side = nil,
     stored_diff_result = panes.lines_diff,

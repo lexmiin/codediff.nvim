@@ -247,14 +247,36 @@ local function build_app()
       end)
   )
 
-  app:subcommand(ap.Command.new("merge"):arg(Arg.new("file"):completor(complete_files)):handler(function(m)
-    local file = m:get_one("file")
-    if not file then
-      vim.notify("Usage: :CodeDiff merge <filename>", vim.log.levels.ERROR)
-      return
-    end
-    M.vscode_merge({ fargs = { file } }, parse.to_global_opts(m))
-  end))
+  -- merge <file>: a Git conflict, read from the index stages.
+  -- merge <base> <left> <right> <output>: plain files, e.g. from `jj resolve`.
+  -- merge --argv: the same four (plus the repository path) from Neovim's
+  -- argument list, so the paths never pass through command-line parsing.
+  app:subcommand(
+    ap.Command
+      .new("merge")
+      :arg(Arg.new("files"):action(ap.action.APPEND):completor(complete_files))
+      :arg(Arg.flag("argv"):long("--argv"))
+      :arg(Arg.new("path"):long("--path"))
+      :arg(Arg.new("marker_length"):long("--marker-length"):value_parser(ap.value_parser.int))
+      :handler(function(m)
+        local files = m:get_many("files")
+        local go = parse.to_global_opts(m)
+        local file_opts = { path = m:get_one("path"), marker_length = m:get_one("marker_length"), argv = m:get_flag("argv") }
+        if file_opts.argv then
+          if #files > 0 then
+            vim.notify("--argv takes its paths from Neovim's argument list, not the command", vim.log.levels.ERROR)
+            return
+          end
+          handlers.merge.run_files(handlers.merge.argv_paths(), file_opts, go)
+        elseif #files == 1 then
+          M.vscode_merge({ fargs = files }, go)
+        elseif #files == 4 then
+          handlers.merge.run_files(files, file_opts, go)
+        else
+          vim.notify("Usage: :CodeDiff merge <file> OR :CodeDiff merge <base> <left> <right> <output>", vim.log.levels.ERROR)
+        end
+      end)
+  )
 
   app:subcommand(ap.Command.new("install"):handler(function(m)
     local force = m:bang()

@@ -73,7 +73,8 @@ end
 -- @param is_update boolean: true if updating existing view (may reuse result window)
 -- @return boolean: success
 function M.setup_conflict_result_window(tabpage, session_config, original_win, modified_win, base_lines, conflict_diffs, is_update)
-  local abs_path = session_config.original.absolute
+  local merge_files = session_config.merge_files
+  local abs_path = merge_files and merge_files.result.absolute or session_config.original.absolute
   local result_win, result_bufnr
 
   -- Check if result window already exists (only in update mode)
@@ -137,26 +138,32 @@ function M.setup_conflict_result_window(tabpage, session_config, original_win, m
   vim.bo[result_bufnr].modified = true
   lifecycle.track_conflict_file(tabpage, abs_path)
 
+  -- A conflicted file in a jj workspace (not a merge tool's output file):
+  -- saving must keep unresolved blocks as markers jj understands.
+  if not (merge_files and not merge_files.working_copy) and require("codediff.core.jj.workspace").find_root(abs_path) then
+    local marker_length = merge_files and merge_files.marker_length
+      or require("codediff.core.jj.markers").detect_marker_length(require("codediff.ui.refresh.inputs").read_file(abs_path))
+    require("codediff.ui.conflict.jj_save").attach(lifecycle.get_session(tabpage), marker_length)
+  end
+
   -- Arrange all windows now that lifecycle knows about result_win
   layout.arrange(tabpage)
 
   -- Now set winbar titles for conflict windows based on conflict_ours_position
   -- (After set_result so ensure_no_winbar can detect conflict mode)
-  vim.wo[result_win].winbar = " Result"
-  local ours_position = config.options.diff.conflict_ours_position
+  local result_title, original_title, modified_title = " Result", " Theirs (Incoming)", " Ours (Current)"
+  if merge_files and merge_files.path then
+    result_title = " Result: " .. merge_files.path:gsub("%%", "%%%%")
+  end
+  if config.options.diff.conflict_ours_position == "left" then
+    original_title, modified_title = " Ours (Current)", " Theirs (Incoming)"
+  end
+  vim.wo[result_win].winbar = result_title
   if vim.api.nvim_win_is_valid(original_win) then
-    if ours_position == "left" then
-      vim.wo[original_win].winbar = " Ours (Current)"
-    else
-      vim.wo[original_win].winbar = " Theirs (Incoming)"
-    end
+    vim.wo[original_win].winbar = original_title
   end
   if vim.api.nvim_win_is_valid(modified_win) then
-    if ours_position == "left" then
-      vim.wo[modified_win].winbar = " Theirs (Incoming)"
-    else
-      vim.wo[modified_win].winbar = " Ours (Current)"
-    end
+    vim.wo[modified_win].winbar = modified_title
   end
 
   local conflict = require("codediff.ui.conflict")

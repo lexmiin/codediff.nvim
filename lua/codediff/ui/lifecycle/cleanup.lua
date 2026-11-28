@@ -309,6 +309,18 @@ function M.close(tabpage)
   if not diff or not vim.api.nvim_tabpage_is_valid(tabpage) then
     return false
   end
+  -- A file merge run as an external tool reports its outcome via exit status.
+  if diff.merge_files and diff.exit_on_close then
+    local finish = require("codediff.ui.conflict.finish")
+    local code = finish.decide(diff)
+    if code == nil then
+      return false
+    end
+    diff.merge_files.exit_code = code
+    cleanup_for_quit(tabpage)
+    finish.exit(code)
+    return true
+  end
   if not accessors.confirm_close_with_unsaved(tabpage) then
     return false
   end

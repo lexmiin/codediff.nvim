@@ -171,12 +171,18 @@ local function render_conflict_view(ctx)
   local original_win, modified_win = ctx.original_win, ctx.modified_win
   local original_info, modified_info = ctx.original_info, ctx.modified_info
 
-  git.get_file_content(":1", session_config.git_root, session_config.original.relative, function(err, base_lines)
-    -- Add/add conflicts (AA) have no base version; treat it as empty.
-    if err then
-      base_lines = {}
+  local function load_base(callback)
+    if session_config.merge_files then
+      callback(require("codediff.ui.refresh.inputs").read_file(session_config.merge_files.base.absolute))
+      return
     end
+    git.get_file_content(":1", session_config.git_root, session_config.original.relative, function(err, base_lines)
+      -- Add/add conflicts (AA) have no base version; treat it as empty.
+      callback(err and {} or base_lines)
+    end)
+  end
 
+  load_base(function(base_lines)
     vim.schedule(function()
       local conflict_diffs = compute_and_render_conflict(
         original_info.bufnr,

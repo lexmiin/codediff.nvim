@@ -172,6 +172,44 @@ Git merge tool:
   git config --global mergetool.codediff.cmd 'nvim "$MERGED" -c "CodeDiff merge \"$MERGED\""'
 <
 
+                                                      *codediff-jj-merge*
+Jujutsu merge tool:
+>toml
+  [merge-tools.codediff]
+  program = "nvim"
+  merge-args = ["-c", "CodeDiff --exit-on-close merge --argv --marker-length $marker_length", "--", "$base", "$left", "$right", "$output", "$path"]
+  merge-conflict-exit-codes = [1]
+<
+Run `jj resolve --tool codediff`. jj's first side ($left) is shown as Ours
+and its second ($right) as Theirs, placed by `conflict_ours_position` as in a
+Git merge: in a merge, ours is the first parent; in a rebase, the
+destination. The Result pane edits $output.
+
+:CodeDiff merge {base} {left} {right} {output}
+                  Merge plain files. With --argv, the four paths and an
+                  optional repository path come from Neovim's argument list
+                  instead.
+  --path {path}   Repository path of the file, for the title and filetype.
+  --marker-length {n}
+                  Length of the conflict markers written for unresolved
+                  blocks. Defaults to 7.
+
+With --exit-on-close, closing the view sets the exit status jj reads:
+  0  Every conflict is resolved and the output is saved.
+  1  Conflict markers were written for the blocks still unresolved
+     ("Keep as conflicts"). Needs merge-conflict-exit-codes = [1].
+  2  The merge was cancelled; jj keeps the conflict.
+Leaving Neovim another way, such as |:wqa|, exits 2 unless every conflict is
+resolved and saved.
+
+                                                      *codediff-jj-working-copy*
+In a jj workspace, `:CodeDiff merge {file}` resolves a conflict in the working
+copy directly. The sides and their base come from the conflict markers jj
+wrote into the file, so Git is not needed. Saving the Result writes the
+conflicts you have not resolved as markers, which jj reads back: they stay
+conflicted, and the rest is recorded. Conflicts opened from the explorer of a
+colocated repository are saved the same way.
+
 ==============================================================================
 CONFIGURATION                                        *codediff-configuration*
 
