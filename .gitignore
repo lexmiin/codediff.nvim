@@ -31,5 +31,6 @@ example/
 .DS_Store
 Thumbs.db
 .cache/
+.direnv/
 compile_commands.json
 build/include/version.h
