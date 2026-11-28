@@ -210,6 +210,12 @@ conflicts you have not resolved as markers, which jj reads back: they stay
 conflicted, and the rest is recorded. Conflicts opened from the explorer of a
 colocated repository are saved the same way.
 
+In a repository colocated with jj, the explorer shows no Staged Changes group
+and binds no staging keys. jj has no staging area: it keeps Git's index at
+the working-copy commit's parent tree, so Changes lists exactly what `jj diff`
+shows. In a merge commit, Git would report the second parent's changes as
+staged; they are not working-copy changes, so they are not listed.
+
 ==============================================================================
 CONFIGURATION                                        *codediff-configuration*
 

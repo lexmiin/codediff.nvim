@@ -75,8 +75,9 @@ function M.create_tree_data(status_result, git_root, base_revision, is_dir_mode,
       table.insert(tree_nodes, create_group_node("Changes", "unstaged", unstaged, unstaged_nodes))
     end
 
-    -- Staged changes
-    if visible_groups.staged ~= false then
+    -- Staged changes. A jj workspace has no staging area: Changes already
+    -- holds `jj diff`, and "staged" there is not a change (core/jj/workspace).
+    if visible_groups.staged ~= false and not require("codediff.core.jj.workspace").is_colocated(git_root) then
       table.insert(tree_nodes, create_group_node("Staged Changes", "staged", staged, staged_nodes))
     end
 

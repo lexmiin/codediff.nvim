@@ -173,6 +173,11 @@ function M.set_lines(buf, lines)
   vim.bo[buf].modifiable, vim.bo[buf].readonly = true, false
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable, vim.bo[buf].readonly = modifiable, readonly
+  -- A merge input pane is 'acwrite' (ui/conflict/view/result.lua); generated
+  -- text must not count as an unsaved change there.
+  if vim.b[buf].codediff_writes_result then
+    vim.bo[buf].modified = false
+  end
 end
 
 -- Install a resolved input in the existing pane, without reopening the view.

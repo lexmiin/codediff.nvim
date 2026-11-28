@@ -131,13 +131,17 @@ local function open_standalone(opts)
   end
 end
 
-local function open_explorer(opts)
+local function open_explorer(opts, jj_workspace)
   reset_config(opts)
   local repo = h.create_temp_git_repo()
   repo.write_file("t.txt", { "a", "b", "c" })
   repo.git("add .")
   repo.git("commit -m initial")
   repo.write_file("t.txt", { "a", "X", "c" })
+  if jj_workspace then
+    -- Colocated with jj: the repository root also holds a .jj directory.
+    vim.fn.mkdir(repo.dir .. "/.jj", "p")
+  end
 
   vim.cmd("edit " .. vim.fn.fnameescape(repo.path("t.txt")))
   commands.vscode_diff({ fargs = {} })
@@ -268,6 +272,28 @@ describe("keymap help popup", function()
   after_each(function()
     lifecycle.cleanup_all()
     h.close_extra_tabs()
+  end)
+
+  it("leaves staging out of the explorer in a jj workspace", function()
+    local tabpage, cleanup = open_explorer({}, true)
+    local session = lifecycle.get_session(tabpage)
+    local panel = vim.api.nvim_buf_get_lines(session.panel.view.bufnr, 0, -1, false)
+    local text = table.concat(help_lines(tabpage), "\n")
+
+    assert.is_truthy(table.concat(panel, "\n"):find("Changes (1)", 1, true))
+    assert.is_nil(table.concat(panel, "\n"):find("Staged Changes", 1, true))
+    for _, desc in ipairs({ "Stage all", "Unstage all", "Toggle stage", "Toggle staged", "Stage hunk", "Unstage hunk", "Staged Changes visibility" }) do
+      assert.is_nil(text:find(desc, 1, true), desc .. " should not be offered")
+    end
+    assert.is_truthy(text:find("Discard hunk", 1, true), "discarding edits the working file, which jj has")
+    cleanup()
+
+    -- The same repository without .jj keeps its staging area.
+    tabpage, cleanup = open_explorer({})
+    text = table.concat(help_lines(tabpage), "\n")
+    assert.is_truthy(text:find("Stage hunk", 1, true))
+    assert.is_truthy(text:find("Stage all", 1, true))
+    cleanup()
   end)
 
   it("describes a file merge's sides as its panes are titled, without staging keys", function()

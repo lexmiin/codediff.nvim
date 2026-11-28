@@ -455,6 +455,11 @@ function M.set_result(tabpage, result_bufnr, result_win)
     sess.merge_base_lines = nil
   end
 
+  local old_result = sess.result_bufnr
+  if old_result and old_result ~= result_bufnr and not M.is_buffer_shared(old_result, tabpage) then
+    require("codediff.ui.lifecycle.state").clear_result_highlights(old_result)
+  end
+
   sess.result_bufnr = result_bufnr
   sess.result_win = result_win
 

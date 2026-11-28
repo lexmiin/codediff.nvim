@@ -130,6 +130,34 @@ describe("CodeDiff merge", function()
       "the two panes should hold the two sides of the conflict"
     )
   end)
+
+  it("saves the Result with :w from either input pane", function()
+    vim.cmd("cd " .. vim.fn.fnameescape(repo.dir))
+    vim.cmd("CodeDiff merge conf.txt")
+    local lifecycle = require("codediff.ui.lifecycle")
+    local session
+    assert.is_true(vim.wait(15000, function()
+      for _, tp in ipairs(vim.api.nvim_list_tabpages()) do
+        local s = lifecycle.get_session(tp)
+        if s and s.result_win and vim.api.nvim_win_is_valid(s.result_win) then
+          session = s
+          return true
+        end
+      end
+      return false
+    end, 50))
+
+    for _, win in ipairs({ session.original_win, session.modified_win }) do
+      vim.api.nvim_buf_set_lines(session.result_bufnr, 0, 1, false, { "SAVED from " .. win })
+      vim.api.nvim_set_current_win(win)
+      local ok, err = pcall(vim.cmd, "write")
+      assert.is_true(ok, tostring(err))
+      assert.equals("SAVED from " .. win, vim.fn.readfile(repo.path("conf.txt"))[1])
+      assert.is_false(vim.bo[session.result_bufnr].modified)
+      -- The input itself stays uneditable.
+      assert.is_false(vim.bo[vim.api.nvim_win_get_buf(win)].modifiable)
+    end
+  end)
 end)
 
 describe("CodeDiff merge <base> <left> <right> <output>", function()
@@ -261,9 +289,10 @@ describe("CodeDiff merge <base> <left> <right> <output>", function()
   it("exits 0 once every conflict is resolved and saved", function()
     local tabpage, session = open(command("--exit-on-close "))
     conflict.accept_all_incoming(tabpage)
-    vim.api.nvim_buf_call(session.result_bufnr, function()
-      vim.cmd("silent write")
-    end)
+    -- :w in an input pane saves the Result.
+    vim.api.nvim_set_current_win(session.original_win)
+    vim.cmd("silent write")
+    assert.is_false(vim.bo[session.result_bufnr].modified)
 
     assert.equals("qall", close_with(tabpage, 3))
     -- Incoming is theirs: jj's $right.
@@ -439,11 +468,12 @@ describe("CodeDiff merge <file> in a jj workspace", function()
     vim.cmd("CodeDiff merge src/f.txt")
     local tabpage, session = open_session()
 
-    -- Keep ours for the first conflict.
+    -- Keep ours for the first conflict, and save from that input pane: the
+    -- Result's jj save handler still writes the markers.
     vim.api.nvim_set_current_win(session.modified_win)
     vim.api.nvim_win_set_cursor(session.modified_win, { 2, 0 })
     conflict.accept_current(tabpage)
-    save(session)
+    vim.cmd("silent write")
 
     assert.is_false(vim.bo[session.result_bufnr].modified)
     local versions = assert(markers.split(vim.fn.readfile(dir .. "/src/f.txt")))

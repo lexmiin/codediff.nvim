@@ -16,6 +16,8 @@ function M.setup(explorer)
 
   local map_options = { noremap = true, silent = true, nowait = true }
   local explorer_keymaps = resolve.keymaps_for("explorer")
+  -- A jj workspace has no staging area (see core/jj/workspace.lua).
+  local can_stage = not require("codediff.core.jj.workspace").is_colocated(git_root)
 
   -- Panel mappings live on a codediff-owned scratch buffer, so they cannot
   -- leak into user buffers and must survive tab switches (suspendable=false).
@@ -147,14 +149,14 @@ function M.setup(explorer)
   end
 
   -- Stage all files (S key)
-  if explorer_keymaps.stage_all then
+  if explorer_keymaps.stage_all and can_stage then
     panel_map(explorer_keymaps.stage_all, function()
       actions_module.stage_all(explorer)
     end, "Stage all files")
   end
 
   -- Unstage all files (U key)
-  if explorer_keymaps.unstage_all then
+  if explorer_keymaps.unstage_all and can_stage then
     panel_map(explorer_keymaps.unstage_all, function()
       actions_module.unstage_all(explorer)
     end, "Unstage all files")
@@ -175,7 +177,7 @@ function M.setup(explorer)
   end
 
   -- Toggle Staged Changes group visibility
-  if explorer_keymaps.toggle_staged then
+  if explorer_keymaps.toggle_staged and can_stage then
     panel_map(explorer_keymaps.toggle_staged, function()
       actions_module.toggle_group(explorer, "staged")
     end, "Toggle Staged Changes visibility")

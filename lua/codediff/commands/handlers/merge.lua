@@ -144,7 +144,8 @@ local function lock_input(buf, filetype)
     vim.bo[buf].filetype = filetype
   end
   vim.bo[buf].modifiable = false
-  vim.bo[buf].readonly = true
+  -- Not 'readonly' when `:w` here saves the Result (ui/conflict/view/result.lua).
+  vim.bo[buf].readonly = not vim.b[buf].codediff_writes_result
 end
 
 --- Copy the three inputs into `<tmp>/{base,left,right}/<name>`. Named after

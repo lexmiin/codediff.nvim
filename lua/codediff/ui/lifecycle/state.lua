@@ -42,6 +42,18 @@ function M.clear_buffer_highlights(bufnr)
   require("codediff.ui.gutter_signs").clear_buffer(bufnr)
 end
 
+--- Clear everything a conflict view put on its Result buffer. The Result is
+--- the user's own file, which stays open after the view moves on or closes.
+function M.clear_result_highlights(bufnr)
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return
+  end
+  M.clear_buffer_highlights(bufnr)
+  local tracking = require("codediff.ui.conflict.tracking")
+  vim.api.nvim_buf_clear_namespace(bufnr, tracking.tracking_ns, 0, -1)
+  vim.api.nvim_buf_clear_namespace(bufnr, tracking.result_signs_ns, 0, -1)
+end
+
 function M.get_file_mtime(bufnr)
   if not vim.api.nvim_buf_is_valid(bufnr) then
     return nil

@@ -7,6 +7,20 @@ local M = {}
 local api = vim.api
 local loads = {}
 
+--- Make a revision buffer uneditable. A merge view's input pane stays
+--- writable in name only, so `:w` reaches the handler that saves the Result
+--- (ui/conflict/view/result.lua); 'modifiable' still blocks edits.
+---@param buf number
+local function lock(buf)
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].readonly = not vim.b[buf].codediff_writes_result
+  if vim.b[buf].codediff_writes_result then
+    -- An 'acwrite' buffer counts as changed once its text is replaced, which
+    -- would block switching away from it (E37). Its text is the revision's.
+    vim.bo[buf].modified = false
+  end
+end
+
 -- Populate revision buffers consistently whether opening or refreshing a view.
 function M.set_content(buf, lines, filepath)
   if not api.nvim_buf_is_valid(buf) then
@@ -18,8 +32,7 @@ function M.set_content(buf, lines, filepath)
     vim.bo[buf].readonly = false
     api.nvim_buf_set_lines(buf, 0, -1, false, value)
   end
-  vim.bo[buf].modifiable = false
-  vim.bo[buf].readonly = true
+  lock(buf)
   -- Setting filetype fires FileType and can attach LSPs to codediff:// URIs.
   local ft = filepath and vim.filetype.match({ filename = filepath, buf = buf })
   if ft then
@@ -53,8 +66,7 @@ local function load_virtual_buffer_content(buf, git_root, commit, filepath)
         vim.bo[buf].modifiable = true
         vim.bo[buf].readonly = false
         api.nvim_buf_set_lines(buf, 0, -1, false, { "" })
-        vim.bo[buf].modifiable = false
-        vim.bo[buf].readonly = true
+        lock(buf)
         -- Clear filetype without firing FileType autocmd (see issue #323; matches setup_buffer below).
         api.nvim_buf_call(buf, function()
           vim.cmd("noautocmd setlocal filetype=")
@@ -160,7 +172,7 @@ function M.setup()
       end
 
       -- Set buffer options FIRST to prevent LSP attachment
-      vim.bo[buf].buftype = "nowrite"
+      vim.bo[buf].buftype = vim.b[buf].codediff_writes_result and "acwrite" or "nowrite"
       vim.bo[buf].bufhidden = "wipe"
 
       -- Clear any auto-detected filetype without firing FileType autocmd.
@@ -185,7 +197,11 @@ function M.setup()
   api.nvim_create_autocmd("BufWriteCmd", {
     group = group,
     pattern = "codediff:///*",
-    callback = function()
+    callback = function(args)
+      -- A merge view's input pane: its own handler saves the Result instead.
+      if vim.b[args.buf].codediff_writes_result then
+        return
+      end
       vim.notify("Cannot write to git revision buffer", vim.log.levels.WARN)
     end,
   })

@@ -48,6 +48,9 @@ local function cleanup_diff(tabpage)
     state.clear_buffer_highlights(diff.modified_bufnr)
     state.restore_buffer_state(diff.modified_bufnr, diff.modified_state)
   end
+  if diff.result_bufnr and not accessors.is_buffer_shared(diff.result_bufnr, tabpage) then
+    state.clear_result_highlights(diff.result_bufnr)
+  end
 
   -- Hand every mapped key back to whatever owned it before codediff
   keymaps.dispose_keymaps(tabpage)

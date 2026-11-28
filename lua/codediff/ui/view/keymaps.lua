@@ -116,9 +116,12 @@ function M.setup_all_keymaps(tabpage, original_bufnr, modified_bufnr, is_explore
     end, { desc = "Toggle compact mode" })
   end
 
+  -- Neither a file merge nor a jj workspace has a staging area to act on.
+  local can_stage = not (session and session.merge_files) and not require("codediff.core.jj.workspace").is_colocated(session and session.git_root)
+
   -- Toggle stage/unstage (- key) - only in explorer mode
   -- Support legacy config: keymaps.explorer.toggle_stage (deprecated)
-  if is_explorer_mode then
+  if is_explorer_mode and can_stage then
     local toggle_stage_key = keymaps.toggle_stage
     local explorer_keymaps = resolve.keymaps_for("explorer")
 
@@ -175,8 +178,9 @@ function M.setup_all_keymaps(tabpage, original_bufnr, modified_bufnr, is_explore
   if modified_bufnr and vim.api.nvim_buf_is_valid(modified_bufnr) then
     table.insert(diff_bufs, modified_bufnr)
   end
-  -- A file merge (jj) has no Git index to stage into.
-  local can_stage = not (session and session.merge_files)
+  -- Discarding a hunk edits the working file, which needs a Git repository
+  -- but no staging area; a file merge has neither.
+  local can_discard = not (session and session.merge_files)
   for _, bufnr in ipairs(diff_bufs) do
     if keymaps.stage_hunk and can_stage then
       lifecycle.set_buf_keymap(tabpage, bufnr, "n", keymaps.stage_hunk, function()
@@ -188,7 +192,7 @@ function M.setup_all_keymaps(tabpage, original_bufnr, modified_bufnr, is_explore
         hunk.unstage_hunk(ctx)
       end, vim.tbl_extend("force", hunk_opts, { desc = "Unstage hunk under cursor" }))
     end
-    if keymaps.discard_hunk and can_stage then
+    if keymaps.discard_hunk and can_discard then
       lifecycle.set_buf_keymap(tabpage, bufnr, "n", keymaps.discard_hunk, function()
         hunk.discard_hunk(ctx)
       end, vim.tbl_extend("force", hunk_opts, { desc = "Discard hunk under cursor" }))

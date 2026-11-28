@@ -62,6 +62,45 @@ function M.render(session)
   require("codediff.ui.conflict").refresh(session)
 end
 
+--- Make `:w` in either input pane save the Result. The inputs are never
+--- written; their buffers become 'acwrite', so writing goes through a handler,
+--- and stay unmodifiable. Not 'readonly', which would stop `:w` first (E45).
+---@param tabpage number
+---@param session table
+local function route_input_writes(tabpage, session)
+  for _, buf in ipairs({ session.original_bufnr, session.modified_bufnr }) do
+    if buf and vim.api.nvim_buf_is_valid(buf) and buf ~= session.result_bufnr then
+      vim.b[buf].codediff_writes_result = true
+      vim.bo[buf].buftype = "acwrite"
+      vim.bo[buf].modifiable = false
+      vim.bo[buf].readonly = false
+      -- Loading set the text; as 'acwrite' that would count as an unsaved
+      -- change and block leaving the buffer (E37).
+      vim.bo[buf].modified = false
+      local group = vim.api.nvim_create_augroup("CodeDiffWriteResult_" .. buf, { clear = true })
+      vim.api.nvim_create_autocmd("BufWriteCmd", {
+        group = group,
+        buffer = buf,
+        -- So the Result's own write autocmds (formatters, jj_save) run.
+        nested = true,
+        callback = function()
+          local current = lifecycle.get_session(tabpage)
+          local result = current and current.result_bufnr
+          if not current or (current.original_bufnr ~= buf and current.modified_bufnr ~= buf) or not result or not vim.api.nvim_buf_is_valid(result) then
+            vim.api.nvim_del_augroup_by_id(group)
+            vim.b[buf].codediff_writes_result = nil
+            vim.notify("[codediff] This pane is no longer part of a merge; nothing to save", vim.log.levels.WARN)
+            return
+          end
+          vim.api.nvim_buf_call(result, function()
+            vim.cmd("write")
+          end)
+        end,
+      })
+    end
+  end
+end
+
 -- Common logic: Setup conflict result window
 -- Creates the result window layout and loads the real file with BASE content
 -- @param tabpage number: Current tabpage
@@ -165,6 +204,8 @@ function M.setup_conflict_result_window(tabpage, session_config, original_win, m
   if vim.api.nvim_win_is_valid(modified_win) then
     vim.wo[modified_win].winbar = modified_title
   end
+
+  route_input_writes(tabpage, lifecycle.get_session(tabpage))
 
   local conflict = require("codediff.ui.conflict")
   conflict.attach_gutter(original_win, modified_win)
