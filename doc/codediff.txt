@@ -216,6 +216,14 @@ the working-copy commit's parent tree, so Changes lists exactly what `jj diff`
 shows. In a merge commit, Git would report the second parent's changes as
 staged; they are not working-copy changes, so they are not listed.
 
+                                                      *codediff-jj-revsets*
+In a colocated repository, a {revision} argument can be a jj revset naming
+one commit, such as `@-`, a change ID, or `trunk()`. Revsets are tried first,
+so `@` is jj's working-copy commit, not Git's `HEAD`. Anything jj does not
+resolve, such as `HEAD~2` or `stash@{0}`, is read as a Git revision. A revset
+naming several commits is an error. `:CodeDiff history` ranges remain Git
+ranges.
+
 ==============================================================================
 CONFIGURATION                                        *codediff-configuration*
 

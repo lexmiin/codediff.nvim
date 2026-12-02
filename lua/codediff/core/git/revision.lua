@@ -21,11 +21,7 @@ function M.is_fixed(revision)
   return hash ~= nil and (#hash == 40 or #hash == 64) and (suffix == "" or suffix:match("^[~^%d]+$") ~= nil)
 end
 
--- Resolve a git revision to its commit hash (async, atomic)
--- revision: branch name, tag, or commit reference
--- git_root: absolute path to git repository root
--- callback: function(err, commit_hash)
-function M.resolve_revision(revision, git_root, callback)
+local function resolve_git_revision(revision, git_root, callback)
   run_git_async({ "rev-parse", "--verify", revision }, { cwd = git_root }, function(err, output)
     if err then
       -- Special case: on an unborn branch (fresh `git init` with no commits
@@ -57,6 +53,42 @@ function M.resolve_revision(revision, git_root, callback)
   end)
 end
 
+--- Whether to skip jj for a revision only Git can mean: a full object ID (the
+--- common case on refresh, where jj would add nothing), HEAD, or a Git
+--- ancestry expression. jj reads `main~2` as a set difference with commit-ID
+--- prefix `2`, which in a small repository can name a commit.
+local function git_only(revision)
+  return M.is_fixed(revision) or revision:match("^HEAD") ~= nil or revision:find("~%d") ~= nil
+end
+
+-- Resolve a revision to its commit hash (async, atomic)
+-- revision: branch name, tag, or commit reference; in a jj workspace, also a
+--   jj revset naming one commit (`@-`, a change ID, `trunk()`)
+-- git_root: absolute path to git repository root
+-- callback: function(err, commit_hash)
+function M.resolve_revision(revision, git_root, callback)
+  local jj_root = not git_only(revision) and require("codediff.core.jj.workspace").find_root(git_root)
+  if not jj_root then
+    resolve_git_revision(revision, git_root, callback)
+    return
+  end
+  -- jj first: `@` means something else to Git, and anything jj does not
+  -- resolve (`main~2`, `stash@{0}`) still has Git's meaning.
+  require("codediff.core.jj.revision").resolve(revision, jj_root, function(jj_err, hash, definitive)
+    if hash or definitive then
+      callback(jj_err, hash)
+      return
+    end
+    resolve_git_revision(revision, git_root, function(git_err, git_hash)
+      if git_err then
+        callback(string.format("%s\njj: %s", git_err, vim.split(jj_err, "\n")[1]), nil)
+      else
+        callback(nil, git_hash)
+      end
+    end)
+  end)
+end
+
 --- Read the parent commit hashes of a revision.
 --- @param revision string
 --- @param git_root string
@@ -79,13 +111,26 @@ end
 -- git_root: absolute path to git repository root
 -- callback: function(err, merge_base_hash)
 function M.get_merge_base(rev1, rev2, git_root, callback)
-  run_git_async({ "merge-base", rev1, rev2 }, { cwd = git_root }, function(err, output)
-    if err then
-      callback(string.format("Failed to find merge-base between '%s' and '%s': %s", rev1, rev2, err), nil)
-    else
-      local merge_base = vim.trim(output)
-      callback(nil, merge_base)
+  -- Resolve first so jj revsets work on either side of `...`.
+  M.resolve_revision(rev1, git_root, function(err1, hash1)
+    if err1 then
+      callback(err1, nil)
+      return
     end
+    M.resolve_revision(rev2, git_root, function(err2, hash2)
+      if err2 then
+        callback(err2, nil)
+        return
+      end
+      run_git_async({ "merge-base", hash1, hash2 }, { cwd = git_root }, function(err, output)
+        if err then
+          callback(string.format("Failed to find merge-base between '%s' and '%s': %s", rev1, rev2, err), nil)
+        else
+          local merge_base = vim.trim(output)
+          callback(nil, merge_base)
+        end
+      end)
+    end)
   end)
 end
 
@@ -126,6 +171,12 @@ function M.get_rev_candidates(git_root)
   end
 
   local candidates = {}
+
+  -- jj's working-copy commit and its parents; bookmarks are Git branches in a
+  -- colocated repository, so they come with the refs below.
+  if require("codediff.core.jj.workspace").find_root(git_root) then
+    vim.list_extend(candidates, { "@", "@-", "@--" })
+  end
 
   -- Special HEAD refs
   local head_refs = { "HEAD", "HEAD~1", "HEAD~2", "HEAD~3" }

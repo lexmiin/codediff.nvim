@@ -637,6 +637,8 @@ Keep as conflicts writes conflict markers for the unresolved blocks and needs `m
 
 In a repository colocated with jj, the explorer has no Staged Changes group, and the staging keys are not bound. jj has no staging area: it keeps Git's index at the working-copy commit's parent tree, so Changes lists exactly what `jj diff` shows. In a merge commit, Git would report the second parent's changes as staged; they are not working-copy changes, so they are not listed.
 
+In a colocated repository, a revision argument can be a jj revset that names one commit, such as `@-`, a change ID, or `trunk()`: `:CodeDiff @-`, `:CodeDiff file trunk() @`, `:CodeDiff trunk()...@`. Revsets are tried first, so `@` is jj's working-copy commit, not Git's `HEAD`. Anything jj does not resolve, such as `HEAD~2` or `stash@{0}`, is read as a Git revision. A revset that names several commits is an error, and `:CodeDiff history` ranges remain Git ranges.
+
 You can also resolve a conflict in the working copy without `jj resolve`: `:CodeDiff merge <file>` in a jj workspace reads the two sides and their base from the conflict markers jj wrote into the file, whether or not the repository is colocated with Git. Saving writes any conflicts you have not resolved back as markers, so jj keeps them conflicted and records the rest. This also applies to conflicts opened from the explorer in a colocated repository.
 
 #### Diff Tool
