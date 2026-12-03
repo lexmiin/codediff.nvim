@@ -150,6 +150,39 @@ describe("Command E2E (real dispatch + render)", function()
     h.assert_contains(explorer_text(), "feature.txt")
   end)
 
+  -- ── A change's own diff (-r, as `jj diff -r`) ─────────────────────────────
+
+  it(":CodeDiff -r <rev> — explorer shows only what the change touched", function()
+    repo.git("add a.txt")
+    repo.git("commit -m c3")
+    -- `:CodeDiff HEAD~1` would also list a.txt (changed after HEAD~1).
+    vim.cmd("CodeDiff -r HEAD~1")
+    local text = explorer_text()
+    h.assert_contains(text, "file.txt")
+    assert.is_nil(text:find("a.txt", 1, true), "a later commit's file is not part of the change")
+  end)
+
+  it(":CodeDiff file -r <rev> — the current file between the change's parent and the change", function()
+    vim.cmd("CodeDiff file -r " .. hash2)
+    local tab = wait_for_diff_text("line 2 CHANGED")
+    assert.is_not_nil(tab, "the change's side should show its content")
+    local original = lifecycle.get_buffers(tab)
+    assert.same({ "line 1", "line 2", "line 3" }, vim.api.nvim_buf_get_lines(original, 0, -1, false))
+  end)
+
+  it(":CodeDiff -r with another revision — refuses", function()
+    local notified
+    local orig_notify = vim.notify
+    vim.notify = function(msg, level)
+      notified = { msg = msg, level = level }
+    end
+    vim.cmd("CodeDiff -r HEAD HEAD~1")
+    vim.notify = orig_notify
+    assert.is_not_nil(notified)
+    assert.equals(vim.log.levels.ERROR, notified.level)
+    assert.equals(0, #session_tabs())
+  end)
+
   -- ── Staged-only mode (--staged / --cached, #352) ──────────────────────────
 
   it(":CodeDiff --staged — shows only files with staged changes", function()

@@ -105,6 +105,70 @@ function M.get_revision_parents(revision, git_root, callback)
   end)
 end
 
+--- The tree a change is compared against, as `jj diff -r` does: its parent;
+--- for a merge, its parents merged (conflicts written as markers); for a root
+--- commit, the empty tree. An octopus merge falls back to its first parent.
+---@param parents string[]
+---@param git_root string
+---@param callback fun(err: string|nil, base: string|nil)
+local function change_base(parents, git_root, callback)
+  if #parents == 0 then
+    callback(nil, GIT_EMPTY_TREE_SHA)
+  elseif #parents == 2 then
+    -- Exit status 1 means the merge has conflicts; the tree is still written.
+    run_git_async({ "merge-tree", "--write-tree", "--no-messages", parents[1], parents[2] }, { cwd = git_root, ok_codes = { 1 } }, function(err, output)
+      if err then
+        callback(string.format("Failed to merge the parents %s and %s: %s", parents[1], parents[2], err), nil)
+      else
+        callback(nil, vim.split(vim.trim(output), "\n")[1])
+      end
+    end)
+  else
+    callback(nil, parents[1])
+  end
+end
+
+--- Resolve a change to the two sides of its own diff, as `jj diff -r` shows
+--- it: `base` is what the change was made on (see change_base), `target` the
+--- change itself. In a jj workspace, when the change is the working-copy
+--- commit, `working_copy` is true: the diff should end at the files on disk,
+--- which may be newer than jj's last snapshot.
+---@param revision string
+---@param git_root string
+---@param callback fun(err: string|nil, change: { base: string, target: string, working_copy: boolean }|nil)
+function M.resolve_change(revision, git_root, callback)
+  M.resolve_revision(revision, git_root, function(err, target)
+    if err then
+      callback(err, nil)
+      return
+    end
+    if target == GIT_EMPTY_TREE_SHA then
+      callback(string.format("'%s' is the root commit, which has no changes", revision), nil)
+      return
+    end
+    M.get_revision_parents(target, git_root, function(parents_err, parents)
+      if parents_err then
+        callback(string.format("Failed to read the parents of '%s': %s", revision, parents_err), nil)
+        return
+      end
+      change_base(parents, git_root, function(base_err, base)
+        if base_err then
+          callback(base_err, nil)
+          return
+        end
+        local jj_root = require("codediff.core.jj.workspace").find_root(git_root)
+        if not jj_root then
+          callback(nil, { base = base, target = target, working_copy = false })
+          return
+        end
+        require("codediff.core.jj.revision").resolve("@", jj_root, function(_, working_copy)
+          callback(nil, { base = base, target = target, working_copy = working_copy == target })
+        end)
+      end)
+    end)
+  end)
+end
+
 -- Get merge-base between two revisions (async)
 -- rev1: first revision (e.g., "main", "origin/main")
 -- rev2: second revision (e.g., "HEAD", branch name)

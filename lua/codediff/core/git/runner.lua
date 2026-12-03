@@ -3,6 +3,8 @@ local M = {}
 
 -- Run a git command asynchronously.
 -- Uses vim.system if available (Neovim 0.10+), falls back to vim.loop.spawn.
+-- opts.ok_codes lists non-zero exit codes that still mean success (e.g.
+-- `merge-tree` exits 1 when the merge has conflicts but still writes a tree).
 function M.run_async(args, opts, callback)
   opts = opts or {}
 
@@ -39,7 +41,7 @@ function M.run_async(args, opts, callback)
       cwd = opts.cwd,
       text = true,
     }, function(result)
-      if result.code == 0 then
+      if result.code == 0 or (opts.ok_codes and vim.tbl_contains(opts.ok_codes, result.code)) then
         callback(nil, result.stdout or "")
       else
         callback(result.stderr or "Git command failed", nil)
@@ -79,7 +81,7 @@ function M.run_async(args, opts, callback)
       end
 
       vim.schedule(function()
-        if code == 0 then
+        if code == 0 or (opts.ok_codes and vim.tbl_contains(opts.ok_codes, code)) then
           callback(nil, table.concat(stdout_data))
         else
           callback(table.concat(stderr_data) or "Git command failed", nil)

@@ -16,6 +16,7 @@ M.get_git_dir = repository.get_git_dir
 M.get_relative_path = repository.get_relative_path
 
 M.resolve_revision = revision.resolve_revision
+M.resolve_change = revision.resolve_change
 M.get_revision_parents = revision.get_revision_parents
 M.get_merge_base = revision.get_merge_base
 M.resolve_path_at_revision = revision.resolve_path_at_revision

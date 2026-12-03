@@ -18,6 +18,7 @@ local handlers = {
   pull_request = require("codediff.commands.handlers.pull_request"),
   explorer = require("codediff.commands.handlers.explorer"),
   explorer_staged = require("codediff.commands.handlers.explorer_staged"),
+  change = require("codediff.commands.handlers.change"),
   merge = require("codediff.commands.handlers.merge"),
 }
 
@@ -94,6 +95,8 @@ local function build_app()
       Arg.flag("staged"):long("--staged")
     )
     :arg(Arg.flag("cached"):long("--cached"))
+    -- -r/--revisions <rev>: the change's own diff, as `jj diff -r <rev>`.
+    :arg(Arg.new("revisions"):long("--revisions"):short("-r"):completor(complete_revisions))
     -- Default action: explorer for the working tree, a revision, or two revisions.
     :arg(Arg.new("rev1"):completor(complete_revisions))
     :arg(Arg.new("rev2"):completor(complete_revisions))
@@ -106,6 +109,15 @@ local function build_app()
       local pathspec = #trailing > 0 and trailing or nil
       local a, b = m:get_one("rev1"), m:get_one("rev2")
       local staged = m:get_flag("staged") or m:get_flag("cached")
+      local change = m:get_one("revisions")
+      if change then
+        if a or staged then
+          vim.notify("-r takes the only revision; use :CodeDiff <rev1> <rev2> to compare two", vim.log.levels.ERROR)
+          return
+        end
+        handlers.change.run_explorer(change, go, pathspec)
+        return
+      end
       if staged then
         -- Parity with diffview: `--staged` accepts a single optional revision.
         if b then
@@ -180,26 +192,40 @@ local function build_app()
 
   app:subcommand(pr_command)
 
-  app:subcommand(ap.Command.new("file"):arg(Arg.new("a"):completor(complete_revisions)):arg(Arg.new("b"):completor(complete_files)):handler(function(m)
-    local go = parse.to_global_opts(m)
-    local a, b = m:get_one("a"), m:get_one("b")
-    if a and b then
-      if vim.fn.filereadable(a) == 1 and vim.fn.filereadable(b) == 1 then
-        handlers.file_diff.run(a, b, go)
-      else
-        handlers.git_diff.run(a, b, go)
-      end
-    elseif a then
-      local base, target = parse.parse_triple_dot(a)
-      if base then
-        handlers.git_diff.run_merge_base(base, target, go)
-      else
-        handlers.git_diff.run(a, nil, go)
-      end
-    else
-      vim.notify("Usage: :CodeDiff file <revision> [revision2] OR :CodeDiff file <file_a> <file_b>", vim.log.levels.ERROR)
-    end
-  end))
+  app:subcommand(
+    ap.Command
+      .new("file")
+      :arg(Arg.new("a"):completor(complete_revisions))
+      :arg(Arg.new("b"):completor(complete_files))
+      :arg(Arg.new("revisions"):long("--revisions"):short("-r"):completor(complete_revisions))
+      :handler(function(m)
+        local go = parse.to_global_opts(m)
+        local a, b = m:get_one("a"), m:get_one("b")
+        local change = m:get_one("revisions")
+        if change then
+          if a then
+            vim.notify("-r takes the only revision; use :CodeDiff file <rev1> <rev2> to compare two", vim.log.levels.ERROR)
+            return
+          end
+          handlers.change.run_file(change, go)
+        elseif a and b then
+          if vim.fn.filereadable(a) == 1 and vim.fn.filereadable(b) == 1 then
+            handlers.file_diff.run(a, b, go)
+          else
+            handlers.git_diff.run(a, b, go)
+          end
+        elseif a then
+          local base, target = parse.parse_triple_dot(a)
+          if base then
+            handlers.git_diff.run_merge_base(base, target, go)
+          else
+            handlers.git_diff.run(a, nil, go)
+          end
+        else
+          vim.notify("Usage: :CodeDiff file <revision> [revision2] OR :CodeDiff file -r <revision> OR :CodeDiff file <file_a> <file_b>", vim.log.levels.ERROR)
+        end
+      end)
+  )
 
   app:subcommand(ap.Command.new("dir"):arg(Arg.new("d1"):completor(complete_files)):arg(Arg.new("d2"):completor(complete_files)):handler(function(m)
     local d1, d2 = m:get_one("d1"), m:get_one("d2")

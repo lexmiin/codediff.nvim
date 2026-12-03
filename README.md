@@ -432,6 +432,9 @@ Open an interactive file explorer showing changed files:
 " Compare two revisions (e.g. main vs HEAD)
 :CodeDiff main HEAD
 
+" A commit's own changes, like `jj diff -r` (its parent vs the commit)
+:CodeDiff -r abc123
+
 " Override layout for this invocation
 :CodeDiff --inline
 :CodeDiff main --side-by-side
@@ -540,6 +543,9 @@ Compare the current file with a Git revision, or compare that file between two r
 
 " Merge base of main and HEAD vs working buffer
 :CodeDiff file main...
+
+" The file's part of a commit's own changes
+:CodeDiff file -r abc123
 ```
 
 The current buffer must represent a file in a Git repository. With one revision, the working buffer remains editable and the revision content is read-only. With two revisions, both sides are read-only.
@@ -638,6 +644,8 @@ Keep as conflicts writes conflict markers for the unresolved blocks and needs `m
 In a repository colocated with jj, the explorer has no Staged Changes group, and the staging keys are not bound. jj has no staging area: it keeps Git's index at the working-copy commit's parent tree, so Changes lists exactly what `jj diff` shows. In a merge commit, Git would report the second parent's changes as staged; they are not working-copy changes, so they are not listed.
 
 In a colocated repository, a revision argument can be a jj revset that names one commit, such as `@-`, a change ID, or `trunk()`: `:CodeDiff @-`, `:CodeDiff file trunk() @`, `:CodeDiff trunk()...@`. Revsets are tried first, so `@` is jj's working-copy commit, not Git's `HEAD`. Anything jj does not resolve, such as `HEAD~2` or `stash@{0}`, is read as a Git revision. A revset that names several commits is an error, and `:CodeDiff history` ranges remain Git ranges.
+
+`-r <revision>` (or `--revisions`) shows a change's own diff, as `jj diff -r` does: `:CodeDiff -r utluzqxz` lists the files that change touched, and `:CodeDiff file -r utluzqxz` shows the current file's part of it. A single revision without `-r` still compares that revision with the working tree. The change is compared with its parent; for a merge, with its parents merged, conflicts included; for a commit without parents, with nothing. `-r @` ends at the files on disk, like `jj diff`, so the view stays live and editable. `-r` also works in plain Git repositories, where `:CodeDiff -r HEAD` matches `git show HEAD`.
 
 You can also resolve a conflict in the working copy without `jj resolve`: `:CodeDiff merge <file>` in a jj workspace reads the two sides and their base from the conflict markers jj wrote into the file, whether or not the repository is colocated with Git. Saving writes any conflicts you have not resolved back as markers, so jj keeps them conflicted and records the rest. This also applies to conflicts opened from the explorer in a colocated repository.
 

@@ -17,7 +17,7 @@
 -- ── git ─────────────────────────────────────────────────────────────────
 local git_exports = {
   ["codediff.core.git.repository"] = { "get_git_root", "get_git_root_sync", "get_git_dir", "get_relative_path" },
-  ["codediff.core.git.revision"] = { "resolve_revision", "get_revision_parents", "get_merge_base", "resolve_path_at_revision", "get_rev_candidates" },
+  ["codediff.core.git.revision"] = { "resolve_revision", "resolve_change", "get_revision_parents", "get_merge_base", "resolve_path_at_revision", "get_rev_candidates" },
   ["codediff.core.git.refs"] = { "list_remote_refs", "fetch_remote_refs", "list_local_refs", "delete_local_refs" },
   ["codediff.core.git.content"] = { "clear_cache", "get_file_content" },
   ["codediff.core.git.changes"] = { "get_status", "get_diff_revision", "get_diff_revisions", "get_diff_staged", "get_commit_files" },
@@ -49,7 +49,7 @@ describe("Git submodules", function()
     for _ in pairs(git) do
       export_count = export_count + 1
     end
-    assert.equals(31, export_count)
+    assert.equals(32, export_count)
 
     for module_name, exports in pairs(git_exports) do
       local mod = require(module_name)

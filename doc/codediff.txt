@@ -36,7 +36,9 @@ File explorer mode (git status by default):
   :CodeDiff main
   :CodeDiff abc123
   :CodeDiff main HEAD
+  :CodeDiff -r abc123
 <
+`-r` shows one commit's own changes; see |codediff-change|.
 
 Target another repository (explorer and history modes):   *codediff-repo*
 >vim
@@ -223,6 +225,15 @@ so `@` is jj's working-copy commit, not Git's `HEAD`. Anything jj does not
 resolve, such as `HEAD~2` or `stash@{0}`, is read as a Git revision. A revset
 naming several commits is an error. `:CodeDiff history` ranges remain Git
 ranges.
+
+                                                          *codediff-change*
+`:CodeDiff -r {revision}` (or `--revisions`) shows a change's own diff, as
+`jj diff -r` does, and `:CodeDiff file -r {revision}` the current file's part
+of it. Without `-r`, a single revision is compared with the working tree.
+The change is compared with its parent; for a merge, with its parents merged,
+conflicts included; for a commit without parents, with nothing. `-r @` ends at
+the files on disk, like `jj diff`, so the view stays live and editable. `-r`
+also works in a plain Git repository: `:CodeDiff -r HEAD` matches `git show`.
 
 ==============================================================================
 CONFIGURATION                                        *codediff-configuration*

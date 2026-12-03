@@ -156,6 +156,74 @@ describe("jj revset resolution", function()
     assert.equals(vim.trim(repo.command({ "rev-parse", "HEAD" })), hash)
   end)
 
+  local function change(revision)
+    return await(function(done)
+      git.resolve_change(revision, repo.dir, done)
+    end)
+  end
+
+  local function changed_files(base, target)
+    return vim.split(vim.trim(repo.command({ "diff", "--name-only", base, target })), "\n", { trimempty = true })
+  end
+
+  it("resolves a change to its parent and itself, like jj diff -r", function()
+    if skip_without_jj() then
+      return
+    end
+    local err, result = change("@-")
+    assert.is_nil(err)
+    assert.equals(vim.trim(repo.command({ "rev-parse", "HEAD" })), result.target)
+    assert.equals(vim.trim(repo.command({ "rev-parse", "HEAD~1" })), result.base)
+    assert.is_false(result.working_copy)
+    assert.same({ "a.txt" }, changed_files(result.base, result.target))
+  end)
+
+  it("marks the working-copy commit so the diff can end at the files on disk", function()
+    if skip_without_jj() then
+      return
+    end
+    local err, result = change("@")
+    assert.is_nil(err)
+    assert.is_true(result.working_copy)
+    assert.equals(vim.trim(repo.command({ "rev-parse", "HEAD" })), result.base)
+  end)
+
+  it("compares a commit without parents with the empty tree", function()
+    if skip_without_jj() then
+      return
+    end
+    local err, result = change("main-")
+    assert.is_nil(err)
+    assert.equals(GIT_EMPTY_TREE_SHA, result.base)
+  end)
+
+  it("rejects the root commit, which has no changes", function()
+    if skip_without_jj() then
+      return
+    end
+    local err, result = change("root()")
+    assert.is_nil(result)
+    assert.is_truthy(err:find("root commit", 1, true))
+  end)
+
+  it("compares a merge with its parents merged, as jj does", function()
+    if skip_without_jj() then
+      return
+    end
+    -- Two siblings on main, each adding a file, merged with a third file.
+    jj({ "new", "main", "-m", "left" })
+    repo.write_file("left.txt", { "left" })
+    jj({ "new", "main", "-m", "right" })
+    repo.write_file("right.txt", { "right" })
+    jj({ "new", 'description(exact:"left\n")', 'description(exact:"right\n")', "-m", "merge" })
+    repo.write_file("merged.txt", { "merged" })
+    jj({ "new" })
+
+    local err, result = change("@-")
+    assert.is_nil(err)
+    assert.same({ "merged.txt" }, changed_files(result.base, result.target))
+  end)
+
   it("offers @ and @- as completion candidates", function()
     if skip_without_jj() then
       return
