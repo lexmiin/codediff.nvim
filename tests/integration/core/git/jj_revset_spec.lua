@@ -224,6 +224,62 @@ describe("jj revset resolution", function()
     assert.same({ "merged.txt" }, changed_files(result.base, result.target))
   end)
 
+  it("resolves a range to its combined diff, like jj diff -r main..@", function()
+    if skip_without_jj() then
+      return
+    end
+    jj({ "new", "-m", "b" })
+    repo.write_file("b.txt", { "b" })
+    jj({ "new", "-m", "c" })
+    repo.write_file("c.txt", { "c" })
+    jj({ "new" })
+
+    local err, result = change("main..@-")
+    assert.is_nil(err)
+    assert.equals(jj({ "log", "--no-graph", "-r", "main", "-T", "commit_id" }), result.base)
+    assert.equals(jj({ "log", "--no-graph", "-r", "@-", "-T", "commit_id" }), result.target)
+    assert.is_false(result.working_copy)
+    assert.same({ "b.txt", "c.txt" }, changed_files(result.base, result.target))
+  end)
+
+  it("ends a range at the files on disk when it ends at @", function()
+    if skip_without_jj() then
+      return
+    end
+    jj({ "new", "-m", "b" })
+    repo.write_file("b.txt", { "b" })
+    jj({ "new" })
+
+    local err, result = change("main..@")
+    assert.is_nil(err)
+    assert.is_true(result.working_copy)
+    assert.equals(jj({ "log", "--no-graph", "-r", "main", "-T", "commit_id" }), result.base)
+  end)
+
+  it("compares a range from the root with the empty tree", function()
+    if skip_without_jj() then
+      return
+    end
+    local err, result = change("::main")
+    assert.is_nil(err)
+    assert.equals(GIT_EMPTY_TREE_SHA, result.base)
+    assert.same({ "a.txt" }, changed_files(result.base, result.target))
+  end)
+
+  it("rejects a range with gaps, as jj does", function()
+    if skip_without_jj() then
+      return
+    end
+    jj({ "new", "-m", "b" })
+    repo.write_file("b.txt", { "b" })
+    jj({ "new", "-m", "c" })
+    repo.write_file("c.txt", { "c" })
+
+    local err, result = change("main | @")
+    assert.is_nil(result)
+    assert.is_truthy(err:find("gaps", 1, true))
+  end)
+
   it("offers @ and @- as completion candidates", function()
     if skip_without_jj() then
       return

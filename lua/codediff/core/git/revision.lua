@@ -65,7 +65,8 @@ end
 -- revision: branch name, tag, or commit reference; in a jj workspace, also a
 --   jj revset naming one commit (`@-`, a change ID, `trunk()`)
 -- git_root: absolute path to git repository root
--- callback: function(err, commit_hash)
+-- callback: function(err, commit_hash, multiple), multiple true when jj
+--   resolved the revision to several commits
 function M.resolve_revision(revision, git_root, callback)
   local jj_root = not git_only(revision) and require("codediff.core.jj.workspace").find_root(git_root)
   if not jj_root then
@@ -76,7 +77,8 @@ function M.resolve_revision(revision, git_root, callback)
   -- resolve (`main~2`, `stash@{0}`) still has Git's meaning.
   require("codediff.core.jj.revision").resolve(revision, jj_root, function(jj_err, hash, definitive)
     if hash or definitive then
-      callback(jj_err, hash)
+      -- definitive without a hash: jj named several commits.
+      callback(jj_err, hash, definitive)
       return
     end
     resolve_git_revision(revision, git_root, function(git_err, git_hash)
@@ -105,39 +107,48 @@ function M.get_revision_parents(revision, git_root, callback)
   end)
 end
 
---- The tree a change is compared against, as `jj diff -r` does: its parent;
---- for a merge, its parents merged (conflicts written as markers); for a root
---- commit, the empty tree. An octopus merge falls back to its first parent.
----@param parents string[]
+--- The tree of several commits merged, as jj merges them: one commit is its
+--- own tree, none the empty tree, two their Git merge (conflicts written as
+--- markers). Git cannot merge more than two this way, so for more `fallback`
+--- decides: true takes the first commit, false is an error.
+---@param commits string[]
 ---@param git_root string
----@param callback fun(err: string|nil, base: string|nil)
-local function change_base(parents, git_root, callback)
-  if #parents == 0 then
+---@param fallback boolean
+---@param callback fun(err: string|nil, tree: string|nil)
+local function merged_tree(commits, git_root, fallback, callback)
+  if #commits == 0 then
     callback(nil, GIT_EMPTY_TREE_SHA)
-  elseif #parents == 2 then
+  elseif #commits == 1 or (#commits > 2 and fallback) then
+    callback(nil, commits[1])
+  elseif #commits > 2 then
+    callback(string.format("Cannot merge %d commits; at most two are supported", #commits), nil)
+  else
     -- Exit status 1 means the merge has conflicts; the tree is still written.
-    run_git_async({ "merge-tree", "--write-tree", "--no-messages", parents[1], parents[2] }, { cwd = git_root, ok_codes = { 1 } }, function(err, output)
+    run_git_async({ "merge-tree", "--write-tree", "--no-messages", commits[1], commits[2] }, { cwd = git_root, ok_codes = { 1 } }, function(err, output)
       if err then
-        callback(string.format("Failed to merge the parents %s and %s: %s", parents[1], parents[2], err), nil)
+        callback(string.format("Failed to merge %s and %s: %s", commits[1], commits[2], err), nil)
       else
         callback(nil, vim.split(vim.trim(output), "\n")[1])
       end
     end)
-  else
-    callback(nil, parents[1])
   end
 end
 
---- Resolve a change to the two sides of its own diff, as `jj diff -r` shows
---- it: `base` is what the change was made on (see change_base), `target` the
---- change itself. In a jj workspace, when the change is the working-copy
---- commit, `working_copy` is true: the diff should end at the files on disk,
---- which may be newer than jj's last snapshot.
+--- The commits a change was made on and the commits it ends at: for one
+--- commit, its parents and itself; for a jj revset of several, such as
+--- `main..@`, the parents of its roots and its heads.
 ---@param revision string
 ---@param git_root string
----@param callback fun(err: string|nil, change: { base: string, target: string, working_copy: boolean }|nil)
-function M.resolve_change(revision, git_root, callback)
-  M.resolve_revision(revision, git_root, function(err, target)
+---@param callback fun(err: string|nil, parents: string[]|nil, heads: string[]|nil)
+local function change_ends(revision, git_root, callback)
+  M.resolve_revision(revision, git_root, function(err, target, multiple)
+    if multiple then
+      local jj_root = require("codediff.core.jj.workspace").find_root(git_root)
+      require("codediff.core.jj.revision").resolve_range(revision, jj_root, function(range_err, range)
+        callback(range_err, range and range.parents, range and range.heads)
+      end)
+      return
+    end
     if err then
       callback(err, nil)
       return
@@ -149,14 +160,45 @@ function M.resolve_change(revision, git_root, callback)
     M.get_revision_parents(target, git_root, function(parents_err, parents)
       if parents_err then
         callback(string.format("Failed to read the parents of '%s': %s", revision, parents_err), nil)
+      else
+        callback(nil, parents, { target })
+      end
+    end)
+  end)
+end
+
+--- Resolve a change to the two sides of its own diff, as `jj diff -r` shows
+--- it: `base` is what the change was made on, its parent; for a merge, its
+--- parents merged; for a commit without parents, the empty tree. An octopus
+--- merge falls back to its first parent. `target` is the change itself.
+---
+--- In a jj workspace the revision may name several connected commits, such as
+--- `main..@`: the diff then covers all of them, from their roots' parents to
+--- their heads (two heads are merged).
+---
+--- When the change ends at jj's working-copy commit, `working_copy` is true:
+--- the diff should end at the files on disk, which may be newer than jj's last
+--- snapshot.
+---@param revision string
+---@param git_root string
+---@param callback fun(err: string|nil, change: { base: string, target: string, working_copy: boolean }|nil)
+function M.resolve_change(revision, git_root, callback)
+  change_ends(revision, git_root, function(err, parents, heads)
+    if err then
+      callback(err, nil)
+      return
+    end
+    merged_tree(parents, git_root, true, function(base_err, base)
+      if base_err then
+        callback(string.format("Failed to merge the parents of '%s': %s", revision, base_err), nil)
         return
       end
-      change_base(parents, git_root, function(base_err, base)
-        if base_err then
-          callback(base_err, nil)
+      merged_tree(heads, git_root, false, function(target_err, target)
+        if target_err then
+          callback(string.format("Failed to merge the heads of '%s': %s", revision, target_err), nil)
           return
         end
-        local jj_root = require("codediff.core.jj.workspace").find_root(git_root)
+        local jj_root = #heads == 1 and require("codediff.core.jj.workspace").find_root(git_root)
         if not jj_root then
           callback(nil, { base = base, target = target, working_copy = false })
           return

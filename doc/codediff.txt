@@ -223,8 +223,8 @@ In a colocated repository, a {revision} argument can be a jj revset naming
 one commit, such as `@-`, a change ID, or `trunk()`. Revsets are tried first,
 so `@` is jj's working-copy commit, not Git's `HEAD`. Anything jj does not
 resolve, such as `HEAD~2` or `stash@{0}`, is read as a Git revision. A revset
-naming several commits is an error. `:CodeDiff history` ranges remain Git
-ranges.
+naming several commits is an error, except after `-r` (see |codediff-change|).
+`:CodeDiff history` ranges remain Git ranges.
 
                                                           *codediff-change*
 `:CodeDiff -r {revision}` (or `--revisions`) shows a change's own diff, as
@@ -234,6 +234,12 @@ The change is compared with its parent; for a merge, with its parents merged,
 conflicts included; for a commit without parents, with nothing. `-r @` ends at
 the files on disk, like `jj diff`, so the view stays live and editable. `-r`
 also works in a plain Git repository: `:CodeDiff -r HEAD` matches `git show`.
+
+In a jj workspace, `-r` also takes a revset of several commits, such as
+`:CodeDiff -r main..@`, and shows their combined diff, as `jj diff -r` does:
+from the parents of the set's roots to its heads (at most two heads, which are
+merged). Like jj, it refuses a set with gaps, such as `main | @` when commits
+lie between them. A range that ends at `@` ends at the files on disk.
 
 ==============================================================================
 CONFIGURATION                                        *codediff-configuration*
